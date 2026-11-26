@@ -1539,9 +1539,9 @@
   </div>
 
   <label class="toggle-line">
-    <input id="usarTabelaNovo" type="checkbox" checked />
+    <input id="usarTabelaNovo" type="checkbox" />
     Usar tabela de preços do aparelho desejado
-    (ativado por padrão)
+    (ative somente se desejar consultar a tabela)
   </label>
 
   <label for="tipoDesejado">Tipo de aparelho</label>
@@ -1562,8 +1562,7 @@
 
   <label for="valorNovo">Valor do aparelho desejado (R$)</label>
   <input id="valorNovo" type="number" min="0"
-         placeholder="Selecione na tabela ou desative para editar"
-         readonly />
+         placeholder="Informe o preço manualmente" />
   <p class="hint">
     Preços apresentados conforme as listas fornecidas,
     sem acréscimo automático de R$ 500.
@@ -2297,6 +2296,57 @@ IPHONES UPGRADES
 📍 iPhone 16 - (UPGRADE) 128gb azul (bateria 84 COM CAIXA) R$ 4200,00
 `;
 
+const TABELA_QUALITY_SEMINOVOS_ENTRADA_RAW = `
+ATUALIZAÇÃO DA LISTA DE SEMINOVOS AQUI NA QUALITY
+COM PREÇOS IMPERDÍVEIS ‼️
+
+📱 12 Pro 256GB
+💙 Azul 🔋 100%
+💰 R$ 2.299,00
+
+📲 13 128GB
+💙 Azul 🔋 100%
+🖤 Preto 🔋 100%
+💰 R$ 2.099,00
+
+📱 13 PRO 128GB
+🖤 PRETO
+🔋 80% 81%
+💰 R$ 2.999,00
+
+📱 13 PRO 256GB
+🖤 PRETO
+🔋 80% 81%
+💰 R$ 3.250,00
+
+📱 15 - 128GB
+🖤 PRETO 🔋 86% 88% 100%
+💰 R$ 3.050,00
+
+📱 15 PLUS 128GB
+🖤 PRETO 🔋 85%
+💰 R$ 3.290,00
+
+📱 16 128GB
+🖤 PRETO 🔋 88%
+💰 R$ 4.150,00
+
+📱 16 PRO 128GB
+🧡 DESERT 🔋 92%
+💰 R$ 4.699,00
+
+📱 16 PRO 256GB
+🖤 PRETO 🔋 87%
+💰 R$ 4.699,00
+
+📱 16 PRO MAX 256GB
+🧡 DESERT 🔋 90% 91% 92% 94%
+💰 R$ 5.699,00
+🖤 PRETO 🔋 88% 94% 95% (AVISO)
+🤍 NATURAL 🔋 96%
+💰 R$ 5.350,00
+`;
+
 // ==============================================
 // PARTE 7 — TABELAS E PESQUISA INTELIGENTE
 // ==============================================
@@ -2340,7 +2390,7 @@ function identificarModelo(texto) {
     .replace(/(\d+)\s*gb\b/g, "$1gb");
   const cap = extrairCapacidade(t);
   const alvo = t.match(/\biphone\s*(duo|air|\d{1,2}e?\s*(?:pro\s*max|pro|plus|mini)?)/)
-    || t.match(/(?:^|[^\d])(1[2-8]e?\s*(?:pro\s*max|pm|pro|plus|mini)?)\s*(?:64|128|256|512)\s*gb/);
+    || t.match(/(?:^|[^\d])(1[2-8]e?\s*(?:pro\s*max|pm|pro|plus|mini)?)\s*[-–—]?\s*(?:64|128|256|512)(?:\s*gb)?\b/);
   if (!alvo) return {modelo:"",capacidade:"",chave:"",valido:false};
   let nome = alvo[1].replace(/\s+/g," ").trim();
   if (nome === "duo" || nome === "air") nome = nome[0].toUpperCase() + nome.slice(1);
@@ -2351,10 +2401,15 @@ function identificarModelo(texto) {
 
 function extrairCapacidade(texto) {
   const t = normalizar(texto);
-  const m = t.match(/\b(64|128|256|512)\s*gb\b/)
+  const m = t.match(/\b(64|128|256|512)\s*(?:gb|g)\b/)
     || t.match(/\b(1|2)\s*tb\b/);
+  if (m) return m[0].replace(/\s+/g, "").toUpperCase().replace(/G$/, "GB");
 
-  return m ? m[0].replace(/\s+/g, "").toUpperCase() : "";
+  // Alguns fornecedores escrevem "15 Pro Max - 256 grade A"
+  // ou "14 Pro - 128" sem a unidade GB.
+  const titulo = t.replace(/^[^a-z0-9]*/i, "");
+  const avulsa = titulo.match(/(?:iphone\s*)?(?:1[2-8]e?)(?:\s*(?:pro\s*max|pro|plus|mini|pm))?\s*[-–—]?\s*(64|128|256|512)(?=\s|$|[-–—])/i);
+  return avulsa ? avulsa[1] + "GB" : "";
 }
 
 function coresDoTexto(texto) {
@@ -2477,40 +2532,69 @@ function obterFornecedor(linha) {
 // ==============================================
 
 function lerTabelaEntrada() {
-  const linhas = TABELAS_FORNECEDORES_RAW.split(/\r?\n/);
   const registros = [];
-  let fornecedor = "MANGA";
-  let atual = null;
-  function salvar() {
-    if (!atual || !atual.info.valido || !atual.info.capacidade || !atual.precos.length) return;
-    const precoTabela = Math.min(...atual.precos);
-    registros.push({
-      fornecedor:atual.fornecedor, modelo:atual.info.modelo,
-      capacidade:atual.info.capacidade, chave:atual.info.chave,
-      cores:coresDoTexto(atual.linhas.join(" ")),
-      precoTabela, valorCompraBase:Math.max(0,precoTabela-AJUSTE_REVENDA_FORNECEDOR),
-      detalhes:atual.linhas.join("\n")
-    });
-  }
-  for (const original of linhas) {
-    const linha = original.trim();
-    if (!linha) continue;
-    if (/resum[aã]o\s+importech|iphone seminovos\s+importech/i.test(normalizar(linha))) { salvar();atual=null;fornecedor="IMPORTECH";continue; }
-    if (/senaphones|lista de atacado sena/i.test(normalizar(linha))) {salvar();atual=null;fornecedor="SENA";continue;}
-    if (/seminovos.*taquara|seminovos aqui na taquara/i.test(normalizar(linha))) {salvar();atual=null;fornecedor="TAQUARA";continue;}
-    if (/seminovos manga|iphone vitrine/i.test(normalizar(linha))) {salvar();atual=null;fornecedor="MANGA";continue;}
-    const info = identificarModelo(linha);
-    const pareceModelo = info.valido && /(?:iphone\s*)?1[2-8]e?\s*(?:pro|plus|mini|pm|\d)/i.test(normalizar(linha));
-    if (pareceModelo) {
-      salvar();
-      atual={info,fornecedor,precos:[],linhas:[linha]};
-    } else if (atual) atual.linhas.push(linha);
-    if (atual) {
-      const preco = extrairPrecoLinha(linha);
-      if (preco >= 500 && preco <= 100000) atual.precos.push(preco);
+  const fontes = [
+    { nome: "MANGA", texto: TABELAS_FORNECEDORES_RAW },
+    { nome: "QUALITY", texto: TABELA_QUALITY_SEMINOVOS_ENTRADA_RAW }
+  ];
+
+  for (const fonte of fontes) {
+    let fornecedor = fonte.nome;
+    let atual = null;
+
+    function salvar() {
+      if (!atual || !atual.info.valido || !atual.info.capacidade || !atual.precos.length) return;
+      const precoTabela = Math.min(...atual.precos);
+      registros.push({
+        fornecedor: atual.fornecedor,
+        modelo: atual.info.modelo,
+        capacidade: atual.info.capacidade,
+        chave: atual.info.chave,
+        cores: coresDoTexto(atual.linhas.join(" ")),
+        precoTabela,
+        valorCompraBase: Math.max(0, precoTabela - AJUSTE_REVENDA_FORNECEDOR),
+        detalhes: atual.linhas.join("\n")
+      });
     }
+
+    for (const original of fonte.texto.split(/\r?\n/)) {
+      const linha = original.trim();
+      if (!linha) continue;
+      const texto = normalizar(linha);
+
+      if (/resum[aã]o\s+importech|iphone seminovos\s+importech/i.test(texto)) {
+        salvar(); atual = null; fornecedor = "IMPORTECH"; continue;
+      }
+      if (/senaphones|lista de atacado sena/i.test(texto)) {
+        salvar(); atual = null; fornecedor = "SENA"; continue;
+      }
+      if (/seminovos.*taquara|seminovos aqui na taquara/i.test(texto)) {
+        salvar(); atual = null; fornecedor = "TAQUARA"; continue;
+      }
+      if (/seminovos manga|iphone vitrine/i.test(texto)) {
+        salvar(); atual = null; fornecedor = "MANGA"; continue;
+      }
+
+      // Evita confundir percentuais de bateria e valores com títulos de aparelhos.
+      // Aceita títulos com ou sem emoji e capacidade explícita sem "GB".
+      const titulo = linha.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+      const pareceModelo = /^(?:iphone\s*)?(?:1[2-8]e?)(?=\b|\s|[-–—])(?:\s*(?:pro\s*max|pm|pro|plus|mini))?\s*[-–—]?\s*(?:64|128|256|512)\s*(?:gb|g)?\b/i.test(titulo);
+      const info = pareceModelo ? identificarModelo(linha) : {valido:false};
+
+      if (pareceModelo && info.valido && info.capacidade) {
+        salvar();
+        atual = { info, fornecedor, precos: [], linhas: [linha] };
+      } else if (atual) {
+        atual.linhas.push(linha);
+      }
+
+      if (atual) {
+        const preco = extrairPrecoLinha(linha);
+        if (preco >= 500 && preco <= 100000) atual.precos.push(preco);
+      }
+    }
+    salvar();
   }
-  salvar();
   return registros;
 }
 
@@ -3497,9 +3581,9 @@ document.addEventListener("click", event => {
 
 atualizarEstatisticasEntrada();
 
-$("usarTabelaNovo").checked = true;
-$("valorNovo").readOnly = true;
-$("tipoDesejado").disabled = false;
+$("usarTabelaNovo").checked = false;
+$("valorNovo").readOnly = false;
+$("tipoDesejado").disabled = true;
 
 $("sugestoesEntrada").hidden = true;
 $("sugestoesNovo").hidden = true;
@@ -5050,14 +5134,14 @@ function limparTudo() {
   $("desvalValor").value = "200";
 
   // Aparelho desejado
-  $("usarTabelaNovo").checked = true;
+  $("usarTabelaNovo").checked = false;
   $("tipoDesejado").value = "Todos";
 
   $("modeloDesejado").value = "";
   $("valorNovo").value = "";
-  $("valorNovo").readOnly = true;
+  $("valorNovo").readOnly = false;
 
-  $("tipoDesejado").disabled = false;
+  $("tipoDesejado").disabled = true;
 
   // Parcelamento desativado por padrão
   $("incluirParcelamento").checked = false;
